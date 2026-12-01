@@ -19,7 +19,7 @@ class Aura_Tool_Backup_Plugins extends Aura_Tool_Base {
 	}
 
 	public function get_description() {
-		return 'Creates a zip backup of a specific plugin (by slug) or, if none is given, every active plugin — so changes can be rolled back. Returns per-plugin results and the current backup inventory.';
+		return 'Creates a zip backup of a specific plugin (by slug) or, if none is given, every active plugin — so changes can be rolled back. Returns per-plugin results and the current backup inventory. This zips plugin FILES only — a rollback safety net before a plugin update, not a site backup (no database, themes, uploads or core). For a full host-level backup of the server or application, use Aura\'s infra take_backup instead.';
 	}
 
 	public function get_parameters() {

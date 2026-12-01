@@ -44,7 +44,7 @@ class Aura_Tool_Site_Context extends Aura_Tool_Base {
 	}
 
 	public function get_description() {
-		return 'Returns a comprehensive snapshot of the WordPress site: core info, PHP environment, active theme, plugins, disk usage, and detected issues. Optionally includes full plugin list and performance metrics.';
+		return 'Returns a comprehensive snapshot of the WordPress site: core info, PHP environment, active theme, plugins, disk usage, and detected issues. Optionally includes full plugin list and performance metrics. Use this for ONE site\'s whole context; to find which sites across the fleet run a given plugin (and at what version), use Aura\'s find_plugin instead of calling this on every site.';
 	}
 
 	public function get_parameters() {

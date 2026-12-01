@@ -18,7 +18,7 @@ class Aura_Tool_Clear_Caches extends Aura_Tool_Base {
 	}
 
 	public function get_description() {
-		return 'Flushes caches: the WordPress object cache, PHP opcache, and any detected page-cache plugins (W3 Total Cache, WP Super Cache, WP Rocket, LiteSpeed, Autoptimize). Returns the list of caches that were cleared.';
+		return 'Flushes caches: the WordPress object cache, PHP opcache, and any detected page-cache plugins (W3 Total Cache, WP Super Cache, WP Rocket, LiteSpeed, Autoptimize). Returns the list of caches that were cleared. Use this for caches INSIDE WordPress on one site; to purge the host or CDN cache (Cloudways Varnish, Cloudflare, Bunny) through the provider, use Aura\'s infra purge_cache instead — neither clears the other\'s layer.';
 	}
 
 	public function get_parameters() {

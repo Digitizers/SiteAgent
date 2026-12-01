@@ -19,7 +19,7 @@ class Aura_Tool_Scan_Security extends Aura_Tool_Base {
 	}
 
 	public function get_description() {
-		return 'Runs a read-only security posture scan: file-editing lockdown, debug exposure, SSL, default "admin" account, default table prefix, open registration, and outdated PHP. Returns scored findings. Makes no changes.';
+		return 'Runs a read-only security posture scan: file-editing lockdown, debug exposure, SSL, default "admin" account, default table prefix, open registration, and outdated PHP. Returns scored findings. Makes no changes. This is the broad first pass; each audit_* tool is a targeted deep audit of one area: audit_admin_accounts (administrators, hidden admin capabilities, application passwords), audit_agent_code (agent-authored code: Angie snippets, exec/file-write flags, third-party exec stores), audit_cron (scheduled events, sub-minute and unhooked schedules), audit_mcp_exposure (other MCP servers / agent doors and the abilities they can reach), audit_public_backups (backups and DB dumps served from the webroot), audit_rules (the signed operator ruleset and its enforcement).';
 	}
 
 	public function get_parameters() {
