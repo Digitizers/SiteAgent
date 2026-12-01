@@ -17,7 +17,7 @@
   </a>
   <img src="https://img.shields.io/badge/WordPress-6.2%E2%80%937.1-21759b?logo=wordpress" alt="WordPress" />
   <img src="https://img.shields.io/badge/PHP-7.4%2B-777bb4?logo=php" alt="PHP" />
-  <img src="https://img.shields.io/badge/Stable-2.23.7-green" alt="Stable" />
+  <img src="https://img.shields.io/badge/Stable-2.27.0-green" alt="Stable" />
 </p>
 
 ---
@@ -239,6 +239,12 @@ These plug straight into **Aura's Fleet MCP Gateway**: read tools run on demand,
 ---
 
 ## Changelog
+
+### 2.27.0
+
+- **Novamira 2.x in `audit_mcp_exposure`** (#168). A new top-level `novamira` block: `{ active, version, pro_version, approvals, read_mode, default_server_route_owner }`. `approvals` is `{ cutoff, level: most|big|almost_none|null, skip_approvals, hold_emails, history_on }`, read through Novamira's own `Novamira\Confirmations\settings()` / `level_of()` / `history_is_on()` (null when the confirmations module is not loaded). `read_mode` is `{ enabled }` from `Novamira\ReadMode\status()` (`on`/`off`, null when unreadable). `default_server_route_owner` is `novamira` when its `rest_endpoints` reorder (`novamira_prioritize_legacy_mcp_endpoint`) is hooked, `adapter` when only the stock default server holds `/mcp/mcp-adapter-default-server`, else null. The block is isolated: a throw is `{ error }` in its place.
+- **Elementor's enable tool on the default server.** The stock adapter default server's `servers` entry gains `tool_names` (first 50) and `tool_names_truncated`, and the `elementor` block gains `enable_tool_on_default_server` (true / false / null): whether `elementor/enable-elementor-abilities` — the one tool Elementor 4.4 / Angie 1.1.20 list there while the MCP switch is off — is on that list.
+- **Sibling tools named in descriptions** (Aura#788): `clear_caches` vs Aura `purge_cache`, `backup_plugins` vs `take_backup`, `get_site_context` vs `find_plugin`, and `scan_security` maps each `audit_*` tool to what it covers. Names, schemas and behaviour unchanged.
 
 ### 2.23.7
 
