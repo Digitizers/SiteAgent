@@ -96,6 +96,34 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	/** The elementor-mcp-composer package that owns `/elementor/mcp`. */
 	const ELEMENTOR_COMPOSER_CLASS = '\\Elementor\\MCP\\Composer\\Mcp\\Server_Bootstrap';
 
+	/** The WP MCP adapter's stock default server: its id, and the route it registers. */
+	const DEFAULT_SERVER_ID    = 'mcp-adapter-default-server';
+	const DEFAULT_SERVER_ROUTE = '/mcp/mcp-adapter-default-server';
+
+	/** Tool names reported for the default server, at most. */
+	const DEFAULT_SERVER_NAMES_CAP = 50;
+
+	/**
+	 * The one tool Elementor 4.4 (elementor-mcp-composer) / Angie 1.1.20 list on
+	 * the default server while the `elementor_mcp_enabled` switch is off: the
+	 * ability name, and the MCP tool name the adapter sanitises it to.
+	 */
+	const ELEMENTOR_ENABLE_TOOL_NAMES = array( 'elementor/enable-elementor-abilities', 'elementor-enable-elementor-abilities' );
+
+	/**
+	 * Novamira 2.x's approval levels (includes/confirmations/bootstrap.php
+	 * `LEVELS`), used only when its own level_of() is not callable. A cutoff
+	 * that is none of these is a number saved before levels existed: level null.
+	 */
+	const NOVAMIRA_LEVELS = array(
+		'most'        => 5,
+		'big'         => 8,
+		'almost_none' => 10,
+	);
+
+	/** Novamira's `rest_endpoints` callback that moves its legacy alias in front of the adapter's default-server route. */
+	const NOVAMIRA_ROUTE_FILTER = 'novamira_prioritize_legacy_mcp_endpoint';
+
 	/** The composer.json this tool will decode, at most. Bigger is not read. */
 	const ELEMENTOR_COMPOSER_JSON_MAX = 65536;
 
@@ -115,7 +143,7 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	}
 
 	public function get_description() {
-		return 'Read-only audit of OTHER agent doors on this site: whether the WordPress Abilities API and an MCP adapter are active, which MCP servers besides SiteAgent are registered (id and route), and how many registered abilities a co-installed server would be able to reach — split by whether they mutate. Reports facts (server present, ability counts, exposure rule outcome), never a verdict. Makes no changes.';
+		return 'Read-only audit of OTHER agent doors on this site: whether the WordPress Abilities API and an MCP adapter are active, which MCP servers besides SiteAgent are registered (id and route), and how many registered abilities a co-installed server would be able to reach — split by whether they mutate — plus Elementor\'s and Novamira 2.x\'s own doors (Novamira: its site-local AI approvals level, read mode, and whether it takes over the adapter default-server route). Reports facts (server present, ability counts, exposure rule outcome), never a verdict. Makes no changes.';
 	}
 
 	public function get_parameters() {
@@ -126,11 +154,12 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 		return array(
 			'abilities_api_active' => 'bool — whether wp_get_abilities() exists on this site',
 			'mcp_adapter'          => 'object — { active, version }; version is read from WP_MCP_ADAPTER_VERSION (the official adapter) with WP_MCP_VERSION as a fallback for bundled copies',
-			'servers'              => 'array — { id, route, tool_count } for every MCP server registered on this site',
+			'servers'              => 'array — { id, route, tool_count } for every MCP server registered on this site. The stock adapter default server (id mcp-adapter-default-server or route /mcp/mcp-adapter-default-server) also carries tool_names (2.27.0: its first 50 tool names, strings only, null when its tool list could not be read) and tool_names_truncated (bool, null when unreadable)',
 			'angie'                => 'object — { active, version, mcp_server_present } (the known second door; absence of Angie does not mean absence of a second server)',
 			'abilities'            => 'object — { total, discoverable_by_type_rule, discoverable_and_mutating, discoverable_mutating_names }. These count abilities that PASS the discovery rule co-installed servers apply (no meta.mcp.type, or "tool") — a property of the abilities, NOT proof that anything currently serves them. Reachability additionally requires a server that resolves targets from the site-wide registry; a server with an explicit tool list reaches only what it lists. Read together with `servers`: with none registered, these counts describe a door that does not exist yet.',
 			'coverage'             => 'object — { total_seen, returned, truncated, cap } bounded-coverage contract',
-			'elementor'            => 'object — Elementor >= 4.3\'s official MCP door (2.15.0; switch/adapter/composer: 2.19.0). { installed, version, mcp_module: { class_present, active, abilities_registered, server_id }, consent: [{ user_id, login, allowed, timestamp }], consent_unproven: [user_id], consent_truncated, app_passwords: { elementor: [{ user_id, login, name, created, last_used, last_ip }], elementor_entries_truncated, elementor_unproven: [user_id], candidates_read, elementor_truncated, other: { users_checked, count, recently_used, unproven: [user_id] } }, coverage: { users_total, users_checked, truncated, cap }, governor: { active } when the 2.16.0 door governor did not initialise (no Elementor MCP module on this site), else { active: true, epoch, seam: ok|unavailable|unchecked, door: open|closed, held_count, log_unacked, log_ungoverned_30d, unobserved_30d, hook_missed_30d, unknown_ability_30d, proxy_refused_30d, queue_full, log_full: { since, refused } | null } — the door log and hold queue this site\'s own governor is keeping, so the fleet rollup can flag a full log, a full hold queue, or a seam that never verified without polling /status. The `_30d` fields are rolling 24h×30 hourly-bucket sums, int, or null when that count could not be read; `log_ungoverned_30d` counts refusals the door log itself could not record; `proxy_refused_30d` (2.19.1) counts AUTHENTICATED non-browser callers (an Application Password or any bearer identity — an agent) refused at Elementor\'s cookie proxy (elementor/v1/mcp-proxy) — both methods, reads included. Anonymous requests are refused with the same 403 but are NOT counted (no write for unauthenticated traffic), so this is a count of agents turned away, never the total number of refusals. }, switch: { option_present, enabled } — the kill switch Elementor 4.3.0-beta3 put in front of the `/elementor/mcp` token door: the `elementor_mcp_enabled` OPTION (never the class, which may not be loaded on this request), ABSENT ⇒ enabled:false, which is how McpSettingsController::is_enabled() answers at composer 1.0.13; a value that IS there is reported by its PHP truthiness, so a hypothetical upstream that read a stored "no"/"off" as off would make this over-report an open door, never under-report one — so a 4.3 upgrade no longer opens a token door by itself and an older Elementor with no such option reads as off, which it is; `option_present` tells those two sites apart, and the switch closes THAT door only (the 27 abilities stay registered, the adapter default server stands up, and elementor/v1/mcp-proxy never consults it), adapter: { class_present, version, path } — the WP MCP adapter copy that actually RESOLVES here (0.6.1 at beta3): which copy that is is autoload order, not version, since a co-installed plugin may prepend its own resolver for `WP\\MCP\\`; version is the class constant VERSION, null when absent or not a string, composer: { class_present, version, path } — the elementor-mcp-composer copy that owns /elementor/mcp, its version read from the package\'s own composer.json two directories above the class file (the only file this tool reads directly, bounded: one file, at most 64 KB; missing, oversized, non-JSON or a non-string version ⇒ version:null with the copy still reported). Both `path`s are the class file relative to ABSPATH — the basename alone when it lies outside it — so no absolute server path leaves the audit, in a `path` or in an { error }. Nothing is instantiated and nothing is written, though letting the autoloader answer can load a vendored class FILE on a request that otherwise would not have. }. consent rows and Elementor-named Application Passwords are found across ALL users (two bounded usermeta queries, 50 rows each); every other Application Password of edit_posts users is counted (200 users). No usermeta value over 256 KB is decoded — such a row is listed in the subtree\'s *_unproven. A scan that failed is { error } in its place (mcp_module / consent / app_passwords.elementor / app_passwords.other / coverage / governor / switch / adapter / composer), never an empty list. Requires manage_options; every subtree is { error: \'manage_options required\' } otherwise. Shape: Digitizers/Aura docs/superpowers/specs/2026-09-02-elementor-mcp-door-detection-design.md §3; the governor block: docs/superpowers/specs/2026-09-02-elementor-door-governance-design.md.',
+			'elementor'            => 'object — Elementor >= 4.3\'s official MCP door (2.15.0; switch/adapter/composer: 2.19.0). { installed, version, mcp_module: { class_present, active, abilities_registered, server_id }, consent: [{ user_id, login, allowed, timestamp }], consent_unproven: [user_id], consent_truncated, app_passwords: { elementor: [{ user_id, login, name, created, last_used, last_ip }], elementor_entries_truncated, elementor_unproven: [user_id], candidates_read, elementor_truncated, other: { users_checked, count, recently_used, unproven: [user_id] } }, coverage: { users_total, users_checked, truncated, cap }, governor: { active } when the 2.16.0 door governor did not initialise (no Elementor MCP module on this site), else { active: true, epoch, seam: ok|unavailable|unchecked, door: open|closed, held_count, log_unacked, log_ungoverned_30d, unobserved_30d, hook_missed_30d, unknown_ability_30d, proxy_refused_30d, queue_full, log_full: { since, refused } | null } — the door log and hold queue this site\'s own governor is keeping, so the fleet rollup can flag a full log, a full hold queue, or a seam that never verified without polling /status. The `_30d` fields are rolling 24h×30 hourly-bucket sums, int, or null when that count could not be read; `log_ungoverned_30d` counts refusals the door log itself could not record; `proxy_refused_30d` (2.19.1) counts AUTHENTICATED non-browser callers (an Application Password or any bearer identity — an agent) refused at Elementor\'s cookie proxy (elementor/v1/mcp-proxy) — both methods, reads included. Anonymous requests are refused with the same 403 but are NOT counted (no write for unauthenticated traffic), so this is a count of agents turned away, never the total number of refusals. }, switch: { option_present, enabled } — the kill switch Elementor 4.3.0-beta3 put in front of the `/elementor/mcp` token door: the `elementor_mcp_enabled` OPTION (never the class, which may not be loaded on this request), ABSENT ⇒ enabled:false, which is how McpSettingsController::is_enabled() answers at composer 1.0.13; a value that IS there is reported by its PHP truthiness, so a hypothetical upstream that read a stored "no"/"off" as off would make this over-report an open door, never under-report one — so a 4.3 upgrade no longer opens a token door by itself and an older Elementor with no such option reads as off, which it is; `option_present` tells those two sites apart, and the switch closes THAT door only (the 27 abilities stay registered, the adapter default server stands up, and elementor/v1/mcp-proxy never consults it), adapter: { class_present, version, path } — the WP MCP adapter copy that actually RESOLVES here (0.6.1 at beta3): which copy that is is autoload order, not version, since a co-installed plugin may prepend its own resolver for `WP\\MCP\\`; version is the class constant VERSION, null when absent or not a string, composer: { class_present, version, path } — the elementor-mcp-composer copy that owns /elementor/mcp, its version read from the package\'s own composer.json two directories above the class file (the only file this tool reads directly, bounded: one file, at most 64 KB; missing, oversized, non-JSON or a non-string version ⇒ version:null with the copy still reported). Both `path`s are the class file relative to ABSPATH — the basename alone when it lies outside it — so no absolute server path leaves the audit, in a `path` or in an { error }. Nothing is instantiated and nothing is written, though letting the autoloader answer can load a vendored class FILE on a request that otherwise would not have. }. consent rows and Elementor-named Application Passwords are found across ALL users (two bounded usermeta queries, 50 rows each); every other Application Password of edit_posts users is counted (200 users). No usermeta value over 256 KB is decoded — such a row is listed in the subtree\'s *_unproven. A scan that failed is { error } in its place (mcp_module / consent / app_passwords.elementor / app_passwords.other / coverage / governor / switch / adapter / composer), never an empty list. Requires manage_options; every subtree is { error: \'manage_options required\' } otherwise. enable_tool_on_default_server (2.27.0): true when the stock adapter default server lists elementor/enable-elementor-abilities (either spelling: the ability name or the adapter-sanitised elementor-enable-elementor-abilities) — the one tool Elementor 4.4 / Angie 1.1.20 put there while the switch is off, which lets an agent turn the switch on after asking the user; false when that server\'s full tool list lacks it; null when there is no default server, its tool list was unreadable or truncated without a match, or the caller lacks manage_options. Shape: Digitizers/Aura docs/superpowers/specs/2026-09-02-elementor-mcp-door-detection-design.md §3; the governor block: docs/superpowers/specs/2026-09-02-elementor-door-governance-design.md.',
+			'novamira'             => 'object (2.27.0) — Novamira 2.x, which vendors its own MCP adapter (so its servers never appear in `servers`). { active (NOVAMIRA_VERSION defined), version (string, \'\' when absent), pro_version (NOVAMIRA_PRO_VERSION, \'\' when absent), approvals: null when Novamira is inactive or its confirmations module is not loaded, else { cutoff: int (attention level 0–10 from which a call waits for a person; Novamira\'s default 8), level: most (5) | big (8) | almost_none (10) | null for a cutoff saved before levels existed, skip_approvals: bool, hold_emails: bool, history_on: bool (the AI change journal) } — read through Novamira\'s own settings()/level_of()/history_is_on(), never its option directly; { error } when those threw, read_mode: { enabled: true|false|null } from Novamira\'s read-mode status() — null when inactive, the module is absent, or the state is unreadable (which Novamira itself enforces as on); { error } when it threw, default_server_route_owner: novamira when Novamira is active and its rest_endpoints reorder (novamira_prioritize_legacy_mcp_endpoint) is hooked, so a client of /mcp/mcp-adapter-default-server talks to Novamira; adapter when the stock default server is registered and Novamira does not reorder; else null }. Not gated on manage_options (site configuration, no user data). Any other throw makes the whole block { error }; the rest of the audit is unaffected.',
 		);
 	}
 
@@ -186,7 +215,206 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 			'servers'              => $discovery_failed ? $this->subtree_error( $servers ) : $servers,
 			'angie'                => $discovery_failed ? $this->subtree_error( $servers ) : $this->angie_state( $servers ),
 			'elementor'            => $this->elementor_state( $servers ),
+			'novamira'             => $this->novamira_block( $servers ),
 		) + $exposure;
+	}
+
+	/**
+	 * The `novamira` block, isolated like every other top-level key: a throw
+	 * anywhere in it is `{ error }` in its place, never a failed audit.
+	 *
+	 * @param array|\Throwable $servers From servers(), read once by execute().
+	 * @return array
+	 */
+	protected function novamira_block( $servers ) {
+		try {
+			return $this->novamira_state( $servers );
+		} catch ( \Throwable $e ) {
+			return $this->subtree_error( $e );
+		}
+	}
+
+	/**
+	 * Novamira 2.x (and Pro): whether it is here, what its site-local AI
+	 * approvals are set to, whether read mode is on, and who answers the
+	 * adapter's default-server route. Read-only, every read behind a seam.
+	 *
+	 * Novamira vendors its own adapter under `Novamira\Vendor\WP\MCP`, so its
+	 * servers never appear in `servers` (which reads the stock adapter) — this
+	 * block is where it shows up. Its `rest_endpoints` filter
+	 * (includes/mcp-mirror-server.php) moves Novamira's own handler to the front
+	 * of `/mcp/mcp-adapter-default-server`, so a client of that URL talks to
+	 * Novamira, not to the stock server listed in `servers`.
+	 *
+	 * @param array|\Throwable $servers From servers().
+	 * @return array { active, version, pro_version, approvals, read_mode, default_server_route_owner }
+	 */
+	protected function novamira_state( $servers ) {
+		$env    = $this->novamira_env();
+		$active = ! empty( $env['active'] );
+
+		$approvals = null;
+		$read_mode = array( 'enabled' => null );
+		if ( $active ) {
+			try {
+				$approvals = $this->novamira_approvals();
+			} catch ( \Throwable $e ) {
+				// A fixed literal: a third-party throw's text is not ours to publish.
+				$approvals = array( 'error' => 'approvals unreadable' );
+			}
+			try {
+				$read_mode = array( 'enabled' => static::read_mode_enabled( $this->novamira_read_mode_status() ) );
+			} catch ( \Throwable $e ) {
+				$read_mode = array( 'error' => 'read_mode unreadable' );
+			}
+		}
+
+		$owner = null;
+		if ( $active && $this->novamira_reorders_default_route() ) {
+			$owner = 'novamira';
+		} elseif ( is_array( $servers ) ) {
+			foreach ( $servers as $entry ) {
+				if ( is_array( $entry ) && self::is_default_server( $entry ) ) {
+					$owner = 'adapter';
+					break;
+				}
+			}
+		}
+
+		return array(
+			'active'                     => $active,
+			'version'                    => isset( $env['version'] ) ? $this->clip( $env['version'] ) : '',
+			'pro_version'                => isset( $env['pro_version'] ) ? $this->clip( $env['pro_version'] ) : '',
+			'approvals'                  => $approvals,
+			'read_mode'                  => $read_mode,
+			'default_server_route_owner' => $owner,
+		);
+	}
+
+	/**
+	 * Novamira's presence and versions. A seam: a suite cannot define and then
+	 * undefine NOVAMIRA_VERSION.
+	 *
+	 * @return array { active, version, pro_version }
+	 */
+	protected function novamira_env() {
+		return array(
+			'active'      => defined( 'NOVAMIRA_VERSION' ),
+			'version'     => defined( 'NOVAMIRA_VERSION' ) ? (string) constant( 'NOVAMIRA_VERSION' ) : '',
+			'pro_version' => defined( 'NOVAMIRA_PRO_VERSION' ) ? (string) constant( 'NOVAMIRA_PRO_VERSION' ) : '',
+		);
+	}
+
+	/**
+	 * The approvals subtree, or null when Novamira's confirmations module is
+	 * not loaded. Built from Novamira's OWN settings() (its defaults, its
+	 * validation) — never a second reading of its option.
+	 *
+	 * @return array|null { cutoff, level, skip_approvals, hold_emails, history_on }
+	 */
+	protected function novamira_approvals() {
+		$settings = $this->novamira_settings();
+		if ( ! is_array( $settings ) ) {
+			return null;
+		}
+		$cutoff = isset( $settings['cutoff'] ) && is_int( $settings['cutoff'] ) ? $settings['cutoff'] : null;
+		return array(
+			'cutoff'         => $cutoff,
+			'level'          => null === $cutoff ? null : $this->novamira_level_of( $cutoff ),
+			'skip_approvals' => isset( $settings['skip_approvals'] ) && true === $settings['skip_approvals'],
+			'hold_emails'    => isset( $settings['hold_emails'] ) && true === $settings['hold_emails'],
+			'history_on'     => $this->novamira_history_on(),
+		);
+	}
+
+	/**
+	 * `Novamira\Confirmations\settings()`, or null when it is not defined. A seam.
+	 *
+	 * @return array|null
+	 */
+	protected function novamira_settings() {
+		$fn = 'Novamira\\Confirmations\\settings';
+		if ( ! function_exists( $fn ) ) {
+			return null;
+		}
+		$settings = call_user_func( $fn );
+		return is_array( $settings ) ? $settings : null;
+	}
+
+	/**
+	 * The level a cutoff stands for: Novamira's own level_of() when callable,
+	 * else the same LEVELS map. A seam.
+	 *
+	 * @param int $cutoff Attention cutoff.
+	 * @return string|null
+	 */
+	protected function novamira_level_of( $cutoff ) {
+		$fn = 'Novamira\\Confirmations\\level_of';
+		if ( function_exists( $fn ) ) {
+			$level = call_user_func( $fn, (int) $cutoff );
+			return is_string( $level ) ? $level : null;
+		}
+		$level = array_search( (int) $cutoff, static::NOVAMIRA_LEVELS, true );
+		return is_string( $level ) ? $level : null;
+	}
+
+	/**
+	 * Whether Novamira's AI change history (the journal) is on — its own
+	 * history_is_on(). A seam.
+	 *
+	 * @return bool
+	 */
+	protected function novamira_history_on() {
+		$fn = 'Novamira\\Confirmations\\history_is_on';
+		if ( function_exists( $fn ) ) {
+			return (bool) call_user_func( $fn );
+		}
+		return function_exists( 'Novamira\\Journal\\hold_mail' );
+	}
+
+	/**
+	 * `Novamira\ReadMode\status()`, or null when it is not defined. A seam.
+	 *
+	 * @return array|null
+	 */
+	protected function novamira_read_mode_status() {
+		$fn = 'Novamira\\ReadMode\\status';
+		if ( ! function_exists( $fn ) ) {
+			return null;
+		}
+		$status = call_user_func( $fn );
+		return is_array( $status ) ? $status : null;
+	}
+
+	/**
+	 * Read mode from Novamira's status(): its `state` is 'on' | 'off' |
+	 * 'unreadable'. Only 'on' and 'off' are answered; 'unreadable' (which
+	 * Novamira itself enforces as ON), an unknown state or no status at all is
+	 * null — unknown, never a guess.
+	 *
+	 * @param mixed $status From novamira_read_mode_status().
+	 * @return bool|null
+	 */
+	public static function read_mode_enabled( $status ) {
+		if ( ! is_array( $status ) || ! isset( $status['state'] ) ) {
+			return null;
+		}
+		if ( 'on' === $status['state'] ) {
+			return true;
+		}
+		if ( 'off' === $status['state'] ) {
+			return false;
+		}
+		return null;
+	}
+
+	/**
+	 * Whether Novamira's `rest_endpoints` reorder is hooked. A seam.
+	 *
+	 * @return bool
+	 */
+	protected function novamira_reorders_default_route() {
+		return false !== has_filter( 'rest_endpoints', static::NOVAMIRA_ROUTE_FILTER );
 	}
 
 	/**
@@ -261,14 +489,16 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 		foreach ( (array) $adapter->get_servers() as $id => $server ) {
 			$route = '';
 			$count = null;
+			$tools = null;
 			if ( is_object( $server ) ) {
 				if ( method_exists( $server, 'get_server_route_namespace' ) && method_exists( $server, 'get_server_route' ) ) {
 					$route = '/' . trim( (string) $server->get_server_route_namespace(), '/' )
 						. '/' . trim( (string) $server->get_server_route(), '/' );
 				}
-				$count = self::server_tool_count( $server );
+				$tools = self::server_tools( $server );
+				$count = is_array( $tools ) ? count( $tools ) : null;
 			}
-			$servers[] = array(
+			$entry = array(
 				'id'         => is_string( $id ) ? $id : '',
 				'route'      => $route,
 				// A server's OWN tool count. Deliberately not presented as "how
@@ -278,6 +508,14 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 				// only what is on it. The ability counts below answer that.
 				'tool_count' => $count,
 			);
+			// The stock default server alone also names its tools (2.27.0): it is
+			// the route Elementor 4.4's enable tool and Novamira 2.x's legacy
+			// alias both land on, and a name is what tells those apart.
+			if ( self::is_default_server( $entry ) ) {
+				$entry['tool_names']           = is_array( $tools ) ? self::tool_names_from( $tools ) : null;
+				$entry['tool_names_truncated'] = is_array( $tools ) ? count( $tools ) > static::DEFAULT_SERVER_NAMES_CAP : null;
+			}
+			$servers[] = $entry;
 		}
 
 		return $servers;
@@ -297,6 +535,20 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	 * @return int|null
 	 */
 	public static function server_tool_count( $server ) {
+		$tools = self::server_tools( $server );
+		return is_array( $tools ) ? count( $tools ) : null;
+	}
+
+	/**
+	 * A server's own tool list, or null when it cannot be read — the
+	 * version-aware call server_tool_count() counts and tool_names_from()
+	 * names. One call path, so the two can never disagree about which
+	 * adapter generation they asked.
+	 *
+	 * @param mixed $server An adapter server.
+	 * @return array|null
+	 */
+	public static function server_tools( $server ) {
 		if ( ! is_object( $server ) || ! method_exists( $server, 'get_tools' ) ) {
 			return null;
 		}
@@ -316,7 +568,94 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 		} catch ( \Throwable $e ) {
 			return null;
 		}
-		return is_array( $tools ) ? count( $tools ) : null;
+		return is_array( $tools ) ? $tools : null;
+	}
+
+	/**
+	 * Whether a servers() entry is the adapter's stock default server — by id,
+	 * or by the route it always registers.
+	 *
+	 * @param array $entry A servers() entry.
+	 * @return bool
+	 */
+	public static function is_default_server( array $entry ) {
+		return ( isset( $entry['id'] ) && static::DEFAULT_SERVER_ID === $entry['id'] )
+			|| ( isset( $entry['route'] ) && static::DEFAULT_SERVER_ROUTE === $entry['route'] );
+	}
+
+	/**
+	 * Tool names from a server's tool list, strings only, capped at
+	 * DEFAULT_SERVER_NAMES_CAP and clipped like every other string here.
+	 *
+	 * Adapter 0.7.x keys the list by tool name; older copies may hand back a
+	 * list of objects, so a non-string key falls back to the tool's own
+	 * getName()/get_name(), or an array's `name`. Anything else is skipped,
+	 * never guessed.
+	 *
+	 * @param array $tools From server_tools().
+	 * @return string[]
+	 */
+	public static function tool_names_from( array $tools ) {
+		$names = array();
+		foreach ( $tools as $key => $tool ) {
+			if ( count( $names ) >= static::DEFAULT_SERVER_NAMES_CAP ) {
+				break;
+			}
+			$name = null;
+			if ( is_string( $key ) && '' !== $key ) {
+				$name = $key;
+			} elseif ( is_object( $tool ) && method_exists( $tool, 'getName' ) ) {
+				try {
+					$name = $tool->getName();
+				} catch ( \Throwable $e ) {
+					$name = null;
+				}
+			} elseif ( is_object( $tool ) && method_exists( $tool, 'get_name' ) ) {
+				try {
+					$name = $tool->get_name();
+				} catch ( \Throwable $e ) {
+					$name = null;
+				}
+			} elseif ( is_array( $tool ) && isset( $tool['name'] ) ) {
+				$name = $tool['name'];
+			}
+			if ( is_string( $name ) && '' !== $name ) {
+				$names[] = self::clip_fallback( $name );
+			}
+		}
+		return $names;
+	}
+
+	/**
+	 * Whether the stock default server lists Elementor's enable tool — the one
+	 * tool Elementor 4.4 (composer) / Angie 1.1.20 put there while the
+	 * `elementor_mcp_enabled` switch is off. null when there is no default
+	 * server, or its tool list could not be read. The adapter sanitises `/`
+	 * to `-` in a tool name, so both spellings count.
+	 *
+	 * @param array|\Throwable $servers From servers().
+	 * @return bool|null
+	 */
+	public static function enable_tool_on_default_server( $servers ) {
+		if ( ! is_array( $servers ) ) {
+			return null;
+		}
+		foreach ( $servers as $entry ) {
+			if ( ! is_array( $entry ) || ! self::is_default_server( $entry ) ) {
+				continue;
+			}
+			if ( ! isset( $entry['tool_names'] ) || ! is_array( $entry['tool_names'] ) ) {
+				return null;
+			}
+			foreach ( $entry['tool_names'] as $name ) {
+				if ( in_array( $name, static::ELEMENTOR_ENABLE_TOOL_NAMES, true ) ) {
+					return true;
+				}
+			}
+			// Absent from a capped list proves nothing about the rest of it.
+			return empty( $entry['tool_names_truncated'] ) ? false : null;
+		}
+		return null;
 	}
 
 	/**
@@ -1670,6 +2009,8 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 				'switch'        => array( 'error' => 'manage_options required' ),
 				'adapter'       => array( 'error' => 'manage_options required' ),
 				'composer'      => array( 'error' => 'manage_options required' ),
+				// 2.27.0. A scalar, so "unknown" is null rather than { error }.
+				'enable_tool_on_default_server' => null,
 			);
 		}
 		$out = array(
@@ -1751,6 +2092,14 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 			$out['composer'] = $this->elementor_composer();
 		} catch ( \Throwable $e ) {
 			$out['composer'] = $this->path_safe_subtree_error( $e, 'composer' );
+		}
+		// 2.27.0: with the switch off, Elementor 4.4 / Angie 1.1.20 still put
+		// ONE tool on the adapter's default server — the one that turns the
+		// switch on. Read from the server list execute() already holds.
+		try {
+			$out['enable_tool_on_default_server'] = static::enable_tool_on_default_server( $servers );
+		} catch ( \Throwable $e ) {
+			$out['enable_tool_on_default_server'] = null;
 		}
 		return $out;
 	}
