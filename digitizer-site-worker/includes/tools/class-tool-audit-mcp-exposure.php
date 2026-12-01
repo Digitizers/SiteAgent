@@ -409,12 +409,27 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	}
 
 	/**
-	 * Whether Novamira's `rest_endpoints` reorder is hooked. A seam.
+	 * Whether Novamira's `rest_endpoints` reorder is hooked AND would act. A seam.
+	 *
+	 * The filter returns the endpoints unchanged unless `novamira_is_enabled()`
+	 * (novamira/includes/mcp-mirror-server.php:32), so a hooked filter on a site
+	 * where Novamira is switched off does not take the route. When that function
+	 * is absent the hook alone is the answer, as before.
 	 *
 	 * @return bool
 	 */
 	protected function novamira_reorders_default_route() {
-		return false !== has_filter( 'rest_endpoints', static::NOVAMIRA_ROUTE_FILTER );
+		if ( false === has_filter( 'rest_endpoints', static::NOVAMIRA_ROUTE_FILTER ) ) {
+			return false;
+		}
+		if ( function_exists( 'novamira_is_enabled' ) ) {
+			try {
+				return (bool) novamira_is_enabled();
+			} catch ( \Throwable $e ) {
+				return true;
+			}
+		}
+		return true;
 	}
 
 	/**
