@@ -4,7 +4,7 @@ Tags: ai, automation, maintenance, updates, wordpress management
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.26.0
+Stable tag: 2.27.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -253,6 +253,11 @@ Yes. SiteAgent is open source under the GPLv2 or later license. The source code 
 7. Connections: provider connections (Cloudways, Cloudflare, Bunny, Hostinger, Vultr, xCloud) with resource counts, status, and credential-rotation reminders.
 
 == Changelog ==
+
+= 2.27.0 =
+* New: the MCP exposure audit detects Novamira 2.x. It reports whether Novamira (and Pro) is active, how its own AI approvals are set (the approval level, whether approvals are skipped, whether emails are held, whether its change history is on), whether its read mode is on, and whether Novamira has taken over the MCP adapter's default-server address. It reads Novamira's settings through Novamira's own functions and changes nothing.
+* New: the audit reports whether Elementor's "enable Elementor tools" tool is listed on the MCP adapter's default server. Elementor 4.4 and Angie 1.1.20 list it there while Elementor's MCP switch is off.
+* Clearer tool descriptions: clear_caches, backup_plugins, get_site_context and scan_security now say when to use Aura's related tool instead (purge_cache, take_backup, find_plugin, and each audit tool).
 
 = 2.26.0 =
 * New: that proof is now also sent when the connection link is created, so Aura recognizes a moved site before it checks the plan's site limit. An organization at its limit can reconnect a site that moved to a new domain.
