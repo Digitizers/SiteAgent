@@ -2,7 +2,7 @@
 Contributors: digitizers, benkalsky
 Tags: ai, automation, maintenance, updates, wordpress management
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 2.27.0
 License: GPLv2 or later
@@ -202,7 +202,7 @@ No. The plugin registers only REST API endpoints. It does not load any code, scr
 
 = What WordPress versions are supported? =
 
-WordPress 6.2 or higher is required. This is needed for full Application Password support. The plugin has been tested up to WordPress 7.1.
+WordPress 6.2 or higher is required. This is needed for full Application Password support. The plugin has been tested up to WordPress 7.2.
 
 = What PHP versions are supported? =
 
