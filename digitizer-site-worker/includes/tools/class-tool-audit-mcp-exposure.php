@@ -124,6 +124,15 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	/** Novamira's `rest_endpoints` callback that moves its legacy alias in front of the adapter's default-server route. */
 	const NOVAMIRA_ROUTE_FILTER = 'novamira_prioritize_legacy_mcp_endpoint';
 
+	/** EMCP Tools' option: '1' puts other plugins' MCP-public abilities on its own server (3.23.1). */
+	const EMCP_PASSTHROUGH_OPTION = 'emcp_tools_mcp_passthrough';
+
+	/** Core abilities EMCP's server always lists, so it never counts them as passed through (its CORE_CONTEXT). */
+	const EMCP_CORE_CONTEXT = array( 'core/get-site-info', 'core/get-user-info', 'core/get-environment-info' );
+
+	/** The answers Novamira's ability_policy() gives for `confirm`. */
+	const NOVAMIRA_CONFIRMS = array( 'never', 'unchecked', 'above', 'always' );
+
 	/** The composer.json this tool will decode, at most. Bigger is not read. */
 	const ELEMENTOR_COMPOSER_JSON_MAX = 65536;
 
@@ -143,7 +152,7 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	}
 
 	public function get_description() {
-		return 'Read-only audit of OTHER agent doors on this site: whether the WordPress Abilities API and an MCP adapter are active, which MCP servers besides SiteAgent are registered (id and route), and how many registered abilities a co-installed server would be able to reach — split by whether they mutate — plus Elementor\'s and Novamira 2.x\'s own doors (Novamira: its site-local AI approvals level, read mode, and whether it takes over the adapter default-server route). Reports facts (server present, ability counts, exposure rule outcome), never a verdict. Makes no changes.';
+		return 'Read-only audit of OTHER agent doors on this site: whether the WordPress Abilities API and an MCP adapter are active, which MCP servers besides SiteAgent are registered (id and route), and how many registered abilities a co-installed server would be able to reach — split by whether they mutate — plus Elementor\'s, Novamira 2.x\'s and EMCP Tools\' own doors (Novamira: its site-local AI approvals level, read mode, whether it takes over the adapter default-server route, and which abilities it treats as reads although they declare readonly: false; EMCP: which other plugins\' abilities it passes through its own server). Reports facts (server present, ability counts, exposure rule outcome), never a verdict. Makes no changes.';
 	}
 
 	public function get_parameters() {
@@ -159,7 +168,8 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 			'abilities'            => 'object — { total, discoverable_by_type_rule, discoverable_and_mutating, discoverable_mutating_names }. These count abilities that PASS the discovery rule co-installed servers apply (no meta.mcp.type, or "tool") — a property of the abilities, NOT proof that anything currently serves them. Reachability additionally requires a server that resolves targets from the site-wide registry; a server with an explicit tool list reaches only what it lists. Read together with `servers`: with none registered, these counts describe a door that does not exist yet.',
 			'coverage'             => 'object — { total_seen, returned, truncated, cap } bounded-coverage contract',
 			'elementor'            => 'object — Elementor >= 4.3\'s official MCP door (2.15.0; switch/adapter/composer: 2.19.0). { installed, version, mcp_module: { class_present, active, abilities_registered, server_id }, consent: [{ user_id, login, allowed, timestamp }], consent_unproven: [user_id], consent_truncated, app_passwords: { elementor: [{ user_id, login, name, created, last_used, last_ip }], elementor_entries_truncated, elementor_unproven: [user_id], candidates_read, elementor_truncated, other: { users_checked, count, recently_used, unproven: [user_id] } }, coverage: { users_total, users_checked, truncated, cap }, governor: { active } when the 2.16.0 door governor did not initialise (no Elementor MCP module on this site), else { active: true, epoch, seam: ok|unavailable|unchecked, door: open|closed, held_count, log_unacked, log_ungoverned_30d, unobserved_30d, hook_missed_30d, unknown_ability_30d, proxy_refused_30d, queue_full, log_full: { since, refused } | null } — the door log and hold queue this site\'s own governor is keeping, so the fleet rollup can flag a full log, a full hold queue, or a seam that never verified without polling /status. The `_30d` fields are rolling 24h×30 hourly-bucket sums, int, or null when that count could not be read; `log_ungoverned_30d` counts refusals the door log itself could not record; `proxy_refused_30d` (2.19.1) counts AUTHENTICATED non-browser callers (an Application Password or any bearer identity — an agent) refused at Elementor\'s cookie proxy (elementor/v1/mcp-proxy) — both methods, reads included. Anonymous requests are refused with the same 403 but are NOT counted (no write for unauthenticated traffic), so this is a count of agents turned away, never the total number of refusals. }, switch: { option_present, enabled } — the kill switch Elementor 4.3.0-beta3 put in front of the `/elementor/mcp` token door: the `elementor_mcp_enabled` OPTION (never the class, which may not be loaded on this request), ABSENT ⇒ enabled:false, which is how McpSettingsController::is_enabled() answers at composer 1.0.13; a value that IS there is reported by its PHP truthiness, so a hypothetical upstream that read a stored "no"/"off" as off would make this over-report an open door, never under-report one — so a 4.3 upgrade no longer opens a token door by itself and an older Elementor with no such option reads as off, which it is; `option_present` tells those two sites apart, and the switch closes THAT door only (the 27 abilities stay registered, the adapter default server stands up, and elementor/v1/mcp-proxy never consults it), adapter: { class_present, version, path } — the WP MCP adapter copy that actually RESOLVES here (0.6.1 at beta3): which copy that is is autoload order, not version, since a co-installed plugin may prepend its own resolver for `WP\\MCP\\`; version is the class constant VERSION, null when absent or not a string, composer: { class_present, version, path } — the elementor-mcp-composer copy that owns /elementor/mcp, its version read from the package\'s own composer.json two directories above the class file (the only file this tool reads directly, bounded: one file, at most 64 KB; missing, oversized, non-JSON or a non-string version ⇒ version:null with the copy still reported). Both `path`s are the class file relative to ABSPATH — the basename alone when it lies outside it — so no absolute server path leaves the audit, in a `path` or in an { error }. Nothing is instantiated and nothing is written, though letting the autoloader answer can load a vendored class FILE on a request that otherwise would not have. }. consent rows and Elementor-named Application Passwords are found across ALL users (two bounded usermeta queries, 50 rows each); every other Application Password of edit_posts users is counted (200 users). No usermeta value over 256 KB is decoded — such a row is listed in the subtree\'s *_unproven. A scan that failed is { error } in its place (mcp_module / consent / app_passwords.elementor / app_passwords.other / coverage / governor / switch / adapter / composer), never an empty list. Requires manage_options; every subtree is { error: \'manage_options required\' } otherwise. enable_tool_on_default_server (2.27.0): true when the stock adapter default server lists elementor/enable-elementor-abilities (either spelling: the ability name or the adapter-sanitised elementor-enable-elementor-abilities) — the one tool Elementor 4.4 / Angie 1.1.20 put there while the switch is off, which lets an agent turn the switch on after asking the user; false when that server\'s full tool list lacks it; null when there is no default server, its tool list was unreadable or truncated without a match, or the caller lacks manage_options. Shape: Digitizers/Aura docs/superpowers/specs/2026-09-02-elementor-mcp-door-detection-design.md §3; the governor block: docs/superpowers/specs/2026-09-02-elementor-door-governance-design.md.',
-			'novamira'             => 'object (2.27.0) — Novamira 2.x, which vendors its own MCP adapter (so its servers never appear in `servers`). { active (NOVAMIRA_VERSION defined), version (string, \'\' when absent), pro_version (NOVAMIRA_PRO_VERSION, \'\' when absent), approvals: null when Novamira is inactive or its confirmations module is not loaded, else { cutoff: int (attention level 0–10 from which a call waits for a person; Novamira\'s default 8), level: most (5) | big (8) | almost_none (10) | null for a cutoff saved before levels existed, skip_approvals: bool, hold_emails: bool, history_on: bool (the AI change journal) } — read through Novamira\'s own settings()/level_of()/history_is_on(), never its option directly; { error } when those threw, read_mode: { enabled: true|false|null } from Novamira\'s read-mode status() — null when inactive, the module is absent, or the state is unreadable (which Novamira itself enforces as on); { error } when it threw, default_server_route_owner: novamira when Novamira is active and its rest_endpoints reorder (novamira_prioritize_legacy_mcp_endpoint) is hooked, so a client of /mcp/mcp-adapter-default-server talks to Novamira; adapter when the stock default server is registered and Novamira does not reorder; else null }. Not gated on manage_options (site configuration, no user data). Any other throw makes the whole block { error }; the rest of the audit is unaffected.',
+			'novamira'             => 'object (2.27.0) — Novamira 2.x, which vendors its own MCP adapter (so its servers never appear in `servers`). { active (NOVAMIRA_VERSION defined), version (string, \'\' when absent), pro_version (NOVAMIRA_PRO_VERSION, \'\' when absent), approvals: null when Novamira is inactive or its confirmations module is not loaded, else { cutoff: int (attention level 0–10 from which a call waits for a person; Novamira\'s default 8), level: most (5) | big (8) | almost_none (10) | null for a cutoff saved before levels existed, skip_approvals: bool, hold_emails: bool, history_on: bool (the AI change journal) } — read through Novamira\'s own settings()/level_of()/history_is_on(), never its option directly; { error } when those threw, read_mode: { enabled: true|false|null } from Novamira\'s read-mode status() — null when inactive, the module is absent, or the state is unreadable (which Novamira itself enforces as on); { error } when it threw, default_server_route_owner: novamira when Novamira is active and its rest_endpoints reorder (novamira_prioritize_legacy_mcp_endpoint) is hooked, so a client of /mcp/mcp-adapter-default-server talks to Novamira; adapter when the stock default server is registered and Novamira does not reorder; else null, readonly_conflicts: { count, abilities: [{ name, confirm }], truncated } — abilities that declare readonly:false AND readOnlyHint:true; Novamira lets readOnlyHint win, so unless something else decides, it runs them with no rating and no approval. confirm is what Novamira\'s own ability_policy() answers for that ability: never | unchecked (both run at once) | above (asks from the approval level) | always, null when it cannot be read. count is every conflict among the first 500 abilities, at most 100 are listed, truncated says either cap was hit. null when Novamira is inactive or there is no Abilities API; { error } when the scan threw }. Not gated on manage_options (site configuration, no user data). Any other throw makes the whole block { error }; the rest of the audit is unaffected.',
+			'emcp'                 => 'object — EMCP Tools. { active (EMCP_TOOLS_VERSION defined), version (string, \'\' when absent), passthrough: null when EMCP is inactive or has no such setting (added in 3.23.1), else { enabled: bool, count, abilities: [name], truncated } — the setting that puts OTHER plugins\' MCP-public abilities on EMCP\'s own server, and the names EMCP itself answers for it (its disabled list already removed), at most 100 listed; { error } when that read threw }. With enabled:false the list is empty: nothing is passed through. Not gated on manage_options. Any other throw makes the whole block { error }.',
 		);
 	}
 
@@ -216,7 +226,105 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 			'angie'                => $discovery_failed ? $this->subtree_error( $servers ) : $this->angie_state( $servers ),
 			'elementor'            => $this->elementor_state( $servers ),
 			'novamira'             => $this->novamira_block( $servers ),
+			'emcp'                 => $this->emcp_block(),
 		) + $exposure;
+	}
+
+	/**
+	 * The `emcp` block, isolated like every other top-level key.
+	 *
+	 * @return array
+	 */
+	protected function emcp_block() {
+		try {
+			return $this->emcp_state();
+		} catch ( \Throwable $e ) {
+			return $this->subtree_error( $e );
+		}
+	}
+
+	/**
+	 * EMCP Tools: whether it is here, and which other plugins' abilities its
+	 * "Include other plugins' MCP tools" setting puts on its own server. Without
+	 * this the only trace of the setting is that server's `tool_count` growing.
+	 *
+	 * @return array { active, version, passthrough }
+	 */
+	protected function emcp_state() {
+		$version = $this->emcp_version();
+
+		$passthrough = null;
+		if ( null !== $version ) {
+			try {
+				$passthrough = $this->emcp_passthrough();
+			} catch ( \Throwable $e ) {
+				// A fixed literal: a third-party throw's text is not ours to publish.
+				$passthrough = array( 'error' => 'passthrough unreadable' );
+			}
+		}
+
+		return array(
+			'active'      => null !== $version,
+			'version'     => null === $version ? '' : $this->clip( $version ),
+			'passthrough' => $passthrough,
+		);
+	}
+
+	/**
+	 * EMCP Tools' version, or null when it is not active. A seam: a suite cannot
+	 * define and then undefine EMCP_TOOLS_VERSION.
+	 *
+	 * @return string|null
+	 */
+	protected function emcp_version() {
+		return defined( 'EMCP_TOOLS_VERSION' ) ? (string) constant( 'EMCP_TOOLS_VERSION' ) : null;
+	}
+
+	/**
+	 * The pass-through subtree, or null on an EMCP without the setting.
+	 *
+	 * @return array|null { enabled, count, abilities, truncated }
+	 */
+	protected function emcp_passthrough() {
+		if ( ! $this->emcp_has_passthrough() ) {
+			return null;
+		}
+		$enabled = '1' === (string) get_option( static::EMCP_PASSTHROUGH_OPTION, '0' );
+		$names   = $enabled ? $this->emcp_passthrough_names() : array();
+		return array(
+			'enabled'   => $enabled,
+			'count'     => count( $names ),
+			'abilities' => array_map( array( $this, 'clip' ), array_slice( $names, 0, static::MAX_NAMED ) ),
+			'truncated' => count( $names ) > static::MAX_NAMED,
+		);
+	}
+
+	/**
+	 * Whether this EMCP has the pass-through setting. A seam.
+	 *
+	 * Asked of EMCP_Tools_Plugin, which loads its pass-through class on demand:
+	 * that class is not loaded on a request that never built EMCP's server.
+	 *
+	 * @return bool
+	 */
+	protected function emcp_has_passthrough() {
+		return is_callable( array( 'EMCP_Tools_Plugin', 'passthrough_names' ) );
+	}
+
+	/**
+	 * The names EMCP itself answers, so its own rules (public marking, excluded
+	 * namespaces, disabled list) are never re-implemented here. The core context
+	 * abilities are passed as already listed, as EMCP's own Tools screen does.
+	 * A seam.
+	 *
+	 * @return string[]
+	 */
+	protected function emcp_passthrough_names() {
+		$names = call_user_func( array( 'EMCP_Tools_Plugin', 'passthrough_names' ), static::EMCP_CORE_CONTEXT );
+		if ( ! is_array( $names ) ) {
+			throw new \UnexpectedValueException( 'passthrough_names() did not return a list' );
+		}
+		return array_values( array_filter( $names, 'is_string' ) );
 	}
 
 	/**
@@ -247,7 +355,7 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	 * Novamira, not to the stock server listed in `servers`.
 	 *
 	 * @param array|\Throwable $servers From servers().
-	 * @return array { active, version, pro_version, approvals, read_mode, default_server_route_owner }
+	 * @return array { active, version, pro_version, approvals, read_mode, default_server_route_owner, readonly_conflicts }
 	 */
 	protected function novamira_state( $servers ) {
 		$env    = $this->novamira_env();
@@ -255,7 +363,13 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 
 		$approvals = null;
 		$read_mode = array( 'enabled' => null );
+		$conflicts = null;
 		if ( $active ) {
+			try {
+				$conflicts = $this->novamira_readonly_conflicts();
+			} catch ( \Throwable $e ) {
+				$conflicts = array( 'error' => 'readonly_conflicts unreadable' );
+			}
 			try {
 				$approvals = $this->novamira_approvals();
 			} catch ( \Throwable $e ) {
@@ -288,7 +402,94 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 			'approvals'                  => $approvals,
 			'read_mode'                  => $read_mode,
 			'default_server_route_owner' => $owner,
+			'readonly_conflicts'         => $conflicts,
 		);
+	}
+
+	/**
+	 * Abilities that declare `readonly: false` and `readOnlyHint: true`.
+	 *
+	 * Novamira's ability_is_readonly() lets readOnlyHint win
+	 * (includes/confirmations/policies.php), so such an ability runs with no
+	 * rating and no approval although it declares itself mutating. A choice in
+	 * its Abilities Hub, or a policy of its own, can still make it ask, which is
+	 * why each one carries what Novamira itself answers for it.
+	 *
+	 * @return array|null { count, abilities: [{ name, confirm }], truncated }, null without an Abilities API.
+	 */
+	protected function novamira_readonly_conflicts() {
+		if ( ! function_exists( 'wp_get_abilities' ) ) {
+			return null;
+		}
+		$count     = 0;
+		$inspected = 0;
+		$listed    = array();
+		$truncated = false;
+		foreach ( (array) wp_get_abilities() as $ability ) {
+			if ( $inspected >= static::MAX_ABILITIES ) {
+				$truncated = true;
+				break;
+			}
+			$inspected++;
+			if ( ! is_object( $ability ) || ! method_exists( $ability, 'get_meta' ) || ! method_exists( $ability, 'get_name' ) ) {
+				continue;
+			}
+			$meta        = $ability->get_meta();
+			$annotations = is_array( $meta ) && isset( $meta['annotations'] ) && is_array( $meta['annotations'] ) ? $meta['annotations'] : array();
+			// Both explicit: an ability that never declared `readonly` contradicts nothing.
+			if ( ! isset( $annotations['readonly'], $annotations['readOnlyHint'] )
+				|| false !== $annotations['readonly'] || true !== $annotations['readOnlyHint'] ) {
+				continue;
+			}
+			$count++;
+			if ( count( $listed ) >= static::MAX_NAMED ) {
+				$truncated = true;
+				continue;
+			}
+			$name     = (string) $ability->get_name();
+			$listed[] = array(
+				'name'    => $this->clip( $name ),
+				'confirm' => $this->novamira_confirm_of( $name ),
+			);
+		}
+		return array(
+			'count'     => $count,
+			'abilities' => $listed,
+			'truncated' => $truncated,
+		);
+	}
+
+	/**
+	 * How Novamira would treat a call to this ability, or null when it does not
+	 * say. One unreadable policy leaves that ability unknown, never the list.
+	 *
+	 * @param string $name Ability name.
+	 * @return string|null
+	 */
+	protected function novamira_confirm_of( $name ) {
+		try {
+			$policy = $this->novamira_ability_policy( $name );
+		} catch ( \Throwable $e ) {
+			return null;
+		}
+		$confirm = is_array( $policy ) && isset( $policy['confirm'] ) ? $policy['confirm'] : null;
+		return in_array( $confirm, static::NOVAMIRA_CONFIRMS, true ) ? $confirm : null;
+	}
+
+	/**
+	 * `Novamira\Confirmations\ability_policy()`, or null when it is not defined.
+	 * A seam.
+	 *
+	 * @param string $name Ability name.
+	 * @return array|null
+	 */
+	protected function novamira_ability_policy( $name ) {
+		$fn = 'Novamira\\Confirmations\\ability_policy';
+		if ( ! function_exists( $fn ) ) {
+			return null;
+		}
+		$policy = call_user_func( $fn, $name );
+		return is_array( $policy ) ? $policy : null;
 	}
 
 	/**
