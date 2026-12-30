@@ -26,6 +26,8 @@ class SA_Novamira_Fake_Tool extends Aura_Tool_Audit_Mcp_Exposure {
 	public $nm_read_mode = null;
 	/** @var bool */
 	public $nm_reorders = false;
+	/** @var array<string,mixed> what Novamira\Confirmations\ability_policy() answers, by ability */
+	public $nm_policies = array();
 	/** @var array */
 	public $server_list = array();
 	/** @var string[] seams that throw */
@@ -57,6 +59,10 @@ class SA_Novamira_Fake_Tool extends Aura_Tool_Audit_Mcp_Exposure {
 	}
 	protected function novamira_reorders_default_route() {
 		return $this->nm_reorders;
+	}
+	protected function novamira_ability_policy( $name ) {
+		$this->maybe_throw( 'policy:' . $name );
+		return $this->nm_policies[ $name ] ?? null;
 	}
 }
 
@@ -99,6 +105,7 @@ final class McpExposureNovamiraTest extends TestCase {
 				'approvals'                  => null,
 				'read_mode'                  => array( 'enabled' => null ),
 				'default_server_route_owner' => null,
+				'readonly_conflicts'         => null,
 			),
 			$this->novamira()
 		);
@@ -215,6 +222,100 @@ final class McpExposureNovamiraTest extends TestCase {
 		$this->assertFalse( $probe->reorders() );
 		add_filter( 'rest_endpoints', 'novamira_prioritize_legacy_mcp_endpoint', PHP_INT_MAX );
 		$this->assertTrue( $probe->reorders() );
+	}
+
+	// --- readonly_conflicts (#170) ----------------------------------------------
+
+	private function ability( string $name, array $annotations, bool $throws = false ) {
+		return new class( $name, $annotations, $throws ) {
+			private $name;
+			private $annotations;
+			private $throws;
+			public function __construct( $name, $annotations, $throws ) {
+				$this->name        = $name;
+				$this->annotations = $annotations;
+				$this->throws      = $throws;
+			}
+			public function get_name() {
+				return $this->name;
+			}
+			public function get_meta() {
+				if ( $this->throws ) {
+					throw new RuntimeException( '/srv/secret/path exploded' );
+				}
+				return array( 'annotations' => $this->annotations );
+			}
+		};
+	}
+
+	public function test_only_an_explicit_contradiction_is_a_conflict_with_novamiras_own_answer(): void {
+		$this->active();
+		$GLOBALS['_abilities']   = array(
+			$this->ability( 'shop/refund', array( 'readonly' => false, 'readOnlyHint' => true ) ),
+			$this->ability( 'shop/asked', array( 'readonly' => false, 'readOnlyHint' => true ) ),
+			$this->ability( 'shop/plain-write', array( 'readonly' => false ) ),
+			$this->ability( 'shop/honest-write', array( 'readonly' => false, 'readOnlyHint' => false ) ),
+			$this->ability( 'shop/read', array( 'readonly' => true, 'readOnlyHint' => true ) ),
+			$this->ability( 'shop/hint-only', array( 'readOnlyHint' => true ) ),
+			$this->ability( 'shop/loose', array( 'readonly' => 0, 'readOnlyHint' => 1 ) ),
+		);
+		$this->tool->nm_policies = array(
+			'shop/refund' => array( 'confirm' => 'never' ),
+			'shop/asked'  => array( 'confirm' => 'always' ),
+		);
+		$this->assertSame(
+			array(
+				'count'     => 2,
+				'abilities' => array(
+					array( 'name' => 'shop/refund', 'confirm' => 'never' ),
+					array( 'name' => 'shop/asked', 'confirm' => 'always' ),
+				),
+				'truncated' => false,
+			),
+			$this->novamira()['readonly_conflicts']
+		);
+	}
+
+	public function test_an_unreadable_policy_leaves_that_ability_unknown_not_the_list(): void {
+		$this->active();
+		$conflict                = array( 'readonly' => false, 'readOnlyHint' => true );
+		$GLOBALS['_abilities']   = array( $this->ability( 'a/x', $conflict ), $this->ability( 'a/y', $conflict ), $this->ability( 'a/z', $conflict ) );
+		$this->tool->throw_in    = array( 'policy:a/x' );
+		$this->tool->nm_policies = array( 'a/y' => array( 'confirm' => 'something-new' ), 'a/z' => array( 'confirm' => 'above' ) );
+		$this->assertSame( array( null, null, 'above' ), array_column( $this->novamira()['readonly_conflicts']['abilities'], 'confirm' ) );
+	}
+
+	public function test_conflicts_are_counted_past_the_name_cap(): void {
+		$this->active();
+		$over = Aura_Tool_Audit_Mcp_Exposure::MAX_NAMED + 5;
+		for ( $i = 0; $i < $over; $i++ ) {
+			$GLOBALS['_abilities'][] = $this->ability( 'a/n' . $i, array( 'readonly' => false, 'readOnlyHint' => true ) );
+		}
+		$c = $this->novamira()['readonly_conflicts'];
+		$this->assertSame( $over, $c['count'] );
+		$this->assertCount( Aura_Tool_Audit_Mcp_Exposure::MAX_NAMED, $c['abilities'] );
+		$this->assertTrue( $c['truncated'] );
+	}
+
+	public function test_a_scan_that_stops_at_the_ability_cap_says_so(): void {
+		$this->active();
+		for ( $i = 0; $i <= Aura_Tool_Audit_Mcp_Exposure::MAX_ABILITIES; $i++ ) {
+			$GLOBALS['_abilities'][] = $this->ability( 'a/n' . $i, array( 'readonly' => true ) );
+		}
+		$this->assertSame( array( 'count' => 0, 'abilities' => array(), 'truncated' => true ), $this->novamira()['readonly_conflicts'] );
+	}
+
+	public function test_a_throwing_ability_is_a_fixed_error_in_conflicts_only(): void {
+		$this->active( array( 'cutoff' => 8 ) );
+		$GLOBALS['_abilities'] = array( $this->ability( 'a/x', array(), true ) );
+		$b = $this->novamira();
+		$this->assertSame( array( 'error' => 'readonly_conflicts unreadable' ), $b['readonly_conflicts'] );
+		$this->assertSame( 'big', $b['approvals']['level'] );
+	}
+
+	public function test_inactive_novamira_does_not_scan_for_conflicts(): void {
+		$GLOBALS['_abilities'] = array( $this->ability( 'a/x', array( 'readonly' => false, 'readOnlyHint' => true ) ) );
+		$this->assertNull( $this->novamira()['readonly_conflicts'] );
 	}
 
 	// --- isolation --------------------------------------------------------------
