@@ -85,6 +85,14 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	const ELEMENTOR_SWITCH_OPTION = 'elementor_mcp_enabled';
 
 	/**
+	 * Elementor 4.4.6 (elementor-mcp-composer 1.0.25): whether a bearer "action
+	 * token" issued by mcp.elementor.com signs a request in on the adapter's
+	 * default server, as the WordPress user who connected that Elementor account.
+	 */
+	const ELEMENTOR_TOKEN_CLASS  = '\\Elementor\\MCP\\Composer\\Auth\\Unified_Mcp_Toggle';
+	const ELEMENTOR_TOKEN_OPTION = 'elementor_mcp_unified_enabled';
+
+	/**
 	 * The WP MCP adapter. WHICH vendored copy answers this name is autoload
 	 * order, not version: Elementor declares `WP\MCP\` through the Jetpack
 	 * autoloader and a co-installed plugin may prepend its own resolver for
@@ -167,7 +175,7 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 			'angie'                => 'object — { active, version, mcp_server_present } (the known second door; absence of Angie does not mean absence of a second server)',
 			'abilities'            => 'object — { total, discoverable_by_type_rule, discoverable_and_mutating, discoverable_mutating_names }. These count abilities that PASS the discovery rule co-installed servers apply (no meta.mcp.type, or "tool") — a property of the abilities, NOT proof that anything currently serves them. Reachability additionally requires a server that resolves targets from the site-wide registry; a server with an explicit tool list reaches only what it lists. Read together with `servers`: with none registered, these counts describe a door that does not exist yet.',
 			'coverage'             => 'object — { total_seen, returned, truncated, cap } bounded-coverage contract',
-			'elementor'            => 'object — Elementor >= 4.3\'s official MCP door (2.15.0; switch/adapter/composer: 2.19.0). { installed, version, mcp_module: { class_present, active, abilities_registered, server_id }, consent: [{ user_id, login, allowed, timestamp }], consent_unproven: [user_id], consent_truncated, app_passwords: { elementor: [{ user_id, login, name, created, last_used, last_ip }], elementor_entries_truncated, elementor_unproven: [user_id], candidates_read, elementor_truncated, other: { users_checked, count, recently_used, unproven: [user_id] } }, coverage: { users_total, users_checked, truncated, cap }, governor: { active } when the 2.16.0 door governor did not initialise (no Elementor MCP module on this site), else { active: true, epoch, seam: ok|unavailable|unchecked, door: open|closed, held_count, log_unacked, log_ungoverned_30d, unobserved_30d, hook_missed_30d, unknown_ability_30d, proxy_refused_30d, queue_full, log_full: { since, refused } | null } — the door log and hold queue this site\'s own governor is keeping, so the fleet rollup can flag a full log, a full hold queue, or a seam that never verified without polling /status. The `_30d` fields are rolling 24h×30 hourly-bucket sums, int, or null when that count could not be read; `log_ungoverned_30d` counts refusals the door log itself could not record; `proxy_refused_30d` (2.19.1) counts AUTHENTICATED non-browser callers (an Application Password or any bearer identity — an agent) refused at Elementor\'s cookie proxy (elementor/v1/mcp-proxy) — both methods, reads included. Anonymous requests are refused with the same 403 but are NOT counted (no write for unauthenticated traffic), so this is a count of agents turned away, never the total number of refusals. }, switch: { option_present, enabled } — the kill switch Elementor 4.3.0-beta3 put in front of the `/elementor/mcp` token door: the `elementor_mcp_enabled` OPTION (never the class, which may not be loaded on this request), ABSENT ⇒ enabled:false, which is how McpSettingsController::is_enabled() answers at composer 1.0.13; a value that IS there is reported by its PHP truthiness, so a hypothetical upstream that read a stored "no"/"off" as off would make this over-report an open door, never under-report one — so a 4.3 upgrade no longer opens a token door by itself and an older Elementor with no such option reads as off, which it is; `option_present` tells those two sites apart, and the switch closes THAT door only (the 27 abilities stay registered, the adapter default server stands up, and elementor/v1/mcp-proxy never consults it), adapter: { class_present, version, path } — the WP MCP adapter copy that actually RESOLVES here (0.6.1 at beta3): which copy that is is autoload order, not version, since a co-installed plugin may prepend its own resolver for `WP\\MCP\\`; version is the class constant VERSION, null when absent or not a string, composer: { class_present, version, path } — the elementor-mcp-composer copy that owns /elementor/mcp, its version read from the package\'s own composer.json two directories above the class file (the only file this tool reads directly, bounded: one file, at most 64 KB; missing, oversized, non-JSON or a non-string version ⇒ version:null with the copy still reported). Both `path`s are the class file relative to ABSPATH — the basename alone when it lies outside it — so no absolute server path leaves the audit, in a `path` or in an { error }. Nothing is instantiated and nothing is written, though letting the autoloader answer can load a vendored class FILE on a request that otherwise would not have. }. consent rows and Elementor-named Application Passwords are found across ALL users (two bounded usermeta queries, 50 rows each); every other Application Password of edit_posts users is counted (200 users). No usermeta value over 256 KB is decoded — such a row is listed in the subtree\'s *_unproven. A scan that failed is { error } in its place (mcp_module / consent / app_passwords.elementor / app_passwords.other / coverage / governor / switch / adapter / composer), never an empty list. Requires manage_options; every subtree is { error: \'manage_options required\' } otherwise. enable_tool_on_default_server (2.27.0): true when the stock adapter default server lists elementor/enable-elementor-abilities (either spelling: the ability name or the adapter-sanitised elementor-enable-elementor-abilities) — the one tool Elementor 4.4 / Angie 1.1.20 put there while the switch is off, which lets an agent turn the switch on after asking the user; false when that server\'s full tool list lacks it; null when there is no default server, its tool list was unreadable or truncated without a match, or the caller lacks manage_options. Shape: Digitizers/Aura docs/superpowers/specs/2026-09-02-elementor-mcp-door-detection-design.md §3; the governor block: docs/superpowers/specs/2026-09-02-elementor-door-governance-design.md.',
+			'elementor'            => 'object — Elementor >= 4.3\'s official MCP door (2.15.0; switch/adapter/composer: 2.19.0). { installed, version, mcp_module: { class_present, active, abilities_registered, server_id }, consent: [{ user_id, login, allowed, timestamp }], consent_unproven: [user_id], consent_truncated, app_passwords: { elementor: [{ user_id, login, name, created, last_used, last_ip }], elementor_entries_truncated, elementor_unproven: [user_id], candidates_read, elementor_truncated, other: { users_checked, count, recently_used, unproven: [user_id] } }, coverage: { users_total, users_checked, truncated, cap }, governor: { active } when the 2.16.0 door governor did not initialise (no Elementor MCP module on this site), else { active: true, epoch, seam: ok|unavailable|unchecked, door: open|closed, held_count, log_unacked, log_ungoverned_30d, unobserved_30d, hook_missed_30d, unknown_ability_30d, proxy_refused_30d, queue_full, log_full: { since, refused } | null } — the door log and hold queue this site\'s own governor is keeping, so the fleet rollup can flag a full log, a full hold queue, or a seam that never verified without polling /status. The `_30d` fields are rolling 24h×30 hourly-bucket sums, int, or null when that count could not be read; `log_ungoverned_30d` counts refusals the door log itself could not record; `proxy_refused_30d` (2.19.1) counts AUTHENTICATED non-browser callers (an Application Password or any bearer identity — an agent) refused at Elementor\'s cookie proxy (elementor/v1/mcp-proxy) — both methods, reads included. Anonymous requests are refused with the same 403 but are NOT counted (no write for unauthenticated traffic), so this is a count of agents turned away, never the total number of refusals. }, switch: { option_present, enabled } — the kill switch Elementor 4.3.0-beta3 put in front of the `/elementor/mcp` token door: the `elementor_mcp_enabled` OPTION (never the class, which may not be loaded on this request), ABSENT ⇒ enabled:false, which is how McpSettingsController::is_enabled() answers at composer 1.0.13; a value that IS there is reported by its PHP truthiness, so a hypothetical upstream that read a stored "no"/"off" as off would make this over-report an open door, never under-report one — so a 4.3 upgrade no longer opens a token door by itself and an older Elementor with no such option reads as off, which it is; `option_present` tells those two sites apart, and the switch closes THAT door only (the 27 abilities stay registered, the adapter default server stands up, and elementor/v1/mcp-proxy never consults it), adapter: { class_present, version, path } — the WP MCP adapter copy that actually RESOLVES here (0.6.1 at beta3): which copy that is is autoload order, not version, since a co-installed plugin may prepend its own resolver for `WP\\MCP\\`; version is the class constant VERSION, null when absent or not a string, composer: { class_present, version, path } — the elementor-mcp-composer copy that owns /elementor/mcp, its version read from the package\'s own composer.json two directories above the class file (the only file this tool reads directly, bounded: one file, at most 64 KB; missing, oversized, non-JSON or a non-string version ⇒ version:null with the copy still reported). Both `path`s are the class file relative to ABSPATH — the basename alone when it lies outside it — so no absolute server path leaves the audit, in a `path` or in an { error }. Nothing is instantiated and nothing is written, though letting the autoloader answer can load a vendored class FILE on a request that otherwise would not have. }. consent rows and Elementor-named Application Passwords are found across ALL users (two bounded usermeta queries, 50 rows each); every other Application Password of edit_posts users is counted (200 users). No usermeta value over 256 KB is decoded — such a row is listed in the subtree\'s *_unproven. A scan that failed is { error } in its place (mcp_module / consent / app_passwords.elementor / app_passwords.other / coverage / governor / switch / action_token / adapter / composer), never an empty list. Requires manage_options; every subtree is { error: \'manage_options required\' } otherwise. enable_tool_on_default_server (2.27.0): true when the stock adapter default server lists elementor/enable-elementor-abilities (either spelling: the ability name or the adapter-sanitised elementor-enable-elementor-abilities) — the one tool Elementor 4.4 / Angie 1.1.20 put there while the switch is off, which lets an agent turn the switch on after asking the user; false when that server\'s full tool list lacks it; null when there is no default server, its tool list was unreadable or truncated without a match, or the caller lacks manage_options. action_token: null when this Elementor has no such sign-in (added in 4.4.6), else { option_present, enabled: bool, forced_by: constant | filter | null } — whether a short-lived token issued by mcp.elementor.com signs a request in on the adapter default server as the WordPress user who connected that Elementor account; no Application Password is involved, so app_passwords does not show it. enabled is Elementor\'s own answer (constant, then the elementor_mcp_unified_enabled option, then a filter; off when none is set), and forced_by says what overrides the option; { error } when that read threw. Shape: Digitizers/Aura docs/superpowers/specs/2026-09-02-elementor-mcp-door-detection-design.md §3; the governor block: docs/superpowers/specs/2026-09-02-elementor-door-governance-design.md.',
 			'novamira'             => 'object (2.27.0) — Novamira 2.x, which vendors its own MCP adapter (so its servers never appear in `servers`). { active (NOVAMIRA_VERSION defined), version (string, \'\' when absent), pro_version (NOVAMIRA_PRO_VERSION, \'\' when absent), approvals: null when Novamira is inactive or its confirmations module is not loaded, else { cutoff: int (attention level 0–10 from which a call waits for a person; Novamira\'s default 8), level: most (5) | big (8) | almost_none (10) | null for a cutoff saved before levels existed, skip_approvals: bool, hold_emails: bool, history_on: bool (the AI change journal) } — read through Novamira\'s own settings()/level_of()/history_is_on(), never its option directly; { error } when those threw, read_mode: { enabled: true|false|null } from Novamira\'s read-mode status() — null when inactive, the module is absent, or the state is unreadable (which Novamira itself enforces as on); { error } when it threw, default_server_route_owner: novamira when Novamira is active and its rest_endpoints reorder (novamira_prioritize_legacy_mcp_endpoint) is hooked, so a client of /mcp/mcp-adapter-default-server talks to Novamira; adapter when the stock default server is registered and Novamira does not reorder; else null, readonly_conflicts: { count, abilities: [{ name, confirm }], truncated } — abilities that declare readonly:false AND readOnlyHint:true; Novamira lets readOnlyHint win, so unless something else decides, it runs them with no rating and no approval. confirm is what Novamira\'s own ability_policy() answers for that ability: never | unchecked (both run at once) | above (asks from the approval level) | always, null when it cannot be read. count is every conflict among the first 500 abilities, at most 100 are listed, truncated says either cap was hit. null when Novamira is inactive or there is no Abilities API; { error } when the scan threw }. Not gated on manage_options (site configuration, no user data). Any other throw makes the whole block { error }; the rest of the audit is unaffected.',
 			'emcp'                 => 'object — EMCP Tools. { active (EMCP_TOOLS_VERSION defined), version (string, \'\' when absent), passthrough: null when EMCP is inactive or has no such setting (added in 3.23.1), else { enabled: bool, count, abilities: [name], truncated } — the setting that puts OTHER plugins\' MCP-public abilities on EMCP\'s own server, and the names EMCP itself answers for it (its disabled list already removed), at most 100 listed; { error } when that read threw }. With enabled:false the list is empty: nothing is passed through. Not gated on manage_options. Any other throw makes the whole block { error }.',
 		);
@@ -1847,6 +1855,57 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	}
 
 	/**
+	 * The `action_token` subtree (#173): Elementor's cloud sign-in on the
+	 * adapter's default server, or null on a build that does not have it.
+	 *
+	 * No Application Password is involved, so `app_passwords` never shows this
+	 * door. The state is what Elementor's own toggle answers, not the option:
+	 * a constant decides before the option, and a filter has the last word.
+	 *
+	 * @return array|null { option_present, enabled, forced_by }
+	 */
+	protected function elementor_action_token() {
+		$state = $this->elementor_token_state();
+		if ( null === $state ) {
+			return null;
+		}
+		$absent = new \stdClass();
+		return array(
+			'option_present' => $absent !== $this->elementor_token_option( $absent ),
+			'enabled'        => $state['enabled'],
+			'forced_by'      => in_array( $state['forced_by'], array( 'constant', 'filter' ), true ) ? $state['forced_by'] : null,
+		);
+	}
+
+	/**
+	 * What Elementor's toggle answers, or null when its class does not resolve
+	 * here. Two static reads: a constant, an option and a filter. A seam.
+	 *
+	 * @return array|null { enabled, forced_by }
+	 */
+	protected function elementor_token_state() {
+		$class = static::ELEMENTOR_TOKEN_CLASS;
+		if ( ! $this->class_present( $class ) ) {
+			return null;
+		}
+		return array(
+			'enabled'   => (bool) call_user_func( array( $class, 'is_enabled' ) ),
+			'forced_by' => call_user_func( array( $class, 'get_forced_by' ) ),
+		);
+	}
+
+	/**
+	 * The raw option value, or $absent when there is no row — the same device
+	 * as elementor_switch_option(). A seam.
+	 *
+	 * @param object $absent The sentinel to answer for an absent row.
+	 * @return mixed
+	 */
+	protected function elementor_token_option( $absent ) {
+		return get_option( static::ELEMENTOR_TOKEN_OPTION, $absent );
+	}
+
+	/**
 	 * The `adapter` subtree: the WP MCP adapter copy that actually resolves
 	 * here.
 	 *
@@ -2189,7 +2248,7 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 	}
 
 	/**
-	 * The `elementor` block: seven scans, each failing on its own.
+	 * The `elementor` block: a set of scans, each failing on its own.
 	 *
 	 * @param array|\Throwable $servers From servers(), read once by execute() —
 	 *                                  the Throwable when that read failed, so
@@ -2223,6 +2282,7 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 				'coverage'      => array( 'error' => 'manage_options required' ),
 				'governor'      => array( 'error' => 'manage_options required' ),
 				'switch'        => array( 'error' => 'manage_options required' ),
+				'action_token'  => array( 'error' => 'manage_options required' ),
 				'adapter'       => array( 'error' => 'manage_options required' ),
 				'composer'      => array( 'error' => 'manage_options required' ),
 				// 2.27.0. A scalar, so "unknown" is null rather than { error }.
@@ -2294,6 +2354,13 @@ class Aura_Tool_Audit_Mcp_Exposure extends Aura_Tool_Base {
 			$out['switch'] = $this->elementor_switch();
 		} catch ( \Throwable $e ) {
 			$out['switch'] = $this->subtree_error( $e );
+		}
+		try {
+			$out['action_token'] = $this->elementor_action_token();
+		} catch ( \Throwable $e ) {
+			// A fixed literal: the filter behind it can be any plugin's, and
+			// autoloading the class can name a path.
+			$out['action_token'] = array( 'error' => 'action_token unreadable' );
 		}
 		// These two can have handled a real filesystem path, so their errors go
 		// through the ABSPATH-stripping form: no path under ABSPATH leaves the

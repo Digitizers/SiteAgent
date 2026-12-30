@@ -275,6 +275,7 @@ final class McpExposureElementorTest extends TestCase {
 				'coverage'      => array( 'error' => 'manage_options required' ),
 				'governor'      => array( 'error' => 'manage_options required' ),
 				'switch'        => array( 'error' => 'manage_options required' ),
+				'action_token'  => array( 'error' => 'manage_options required' ),
 				'adapter'       => array( 'error' => 'manage_options required' ),
 				'composer'      => array( 'error' => 'manage_options required' ),
 				'enable_tool_on_default_server' => null, // 2.27.0: a scalar, so unknown is null.
