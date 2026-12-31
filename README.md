@@ -15,9 +15,9 @@
   <a href="https://wordpress.org/plugins/digitizer-site-worker/">
     <img src="https://img.shields.io/badge/WordPress.org-Plugin-blue?logo=wordpress" alt="WordPress.org" />
   </a>
-  <img src="https://img.shields.io/badge/WordPress-6.2%E2%80%937.1-21759b?logo=wordpress" alt="WordPress" />
+  <img src="https://img.shields.io/badge/WordPress-6.2%E2%80%937.2-21759b?logo=wordpress" alt="WordPress" />
   <img src="https://img.shields.io/badge/PHP-7.4%2B-777bb4?logo=php" alt="PHP" />
-  <img src="https://img.shields.io/badge/Stable-2.27.0-green" alt="Stable" />
+  <img src="https://img.shields.io/badge/Stable-2.28.0-green" alt="Stable" />
 </p>
 
 ---
@@ -241,6 +241,13 @@ These plug straight into **Aura's Fleet MCP Gateway**: read tools run on demand,
 ---
 
 ## Changelog
+
+### 2.28.0
+
+- **Elementor's `mcp.elementor.com` token sign-in in `audit_mcp_exposure`** (#173). The `elementor` block gains `action_token`: null when this Elementor has no such sign-in (added in 4.4.6), else `{ option_present, enabled, forced_by: constant|filter|null }`, read from Elementor's own `Unified_Mcp_Toggle`. When enabled, a short-lived token issued by mcp.elementor.com signs a request in on the adapter default server as the WordPress user who connected that Elementor account; `app_passwords` does not show it, because no Application Password is involved.
+- **Novamira read-only conflicts** (#170). The `novamira` block gains `readonly_conflicts`: `{ count, abilities: [{ name, confirm }], truncated }`, the abilities that declare `readonly: false` and `readOnlyHint: true`. Novamira lets the hint win, so unless something else decides, it runs them with no rating and no approval. `confirm` is Novamira's own `ability_policy()` answer.
+- **EMCP Tools** (#170). A new top-level `emcp` block: `{ active, version, passthrough }`. `passthrough` is null when EMCP is inactive or older than 3.23.1, else `{ enabled, count, abilities, truncated }`: the setting that puts other plugins' MCP-public abilities, SiteAgent's read tools included, on EMCP's own server.
+- **Tested up to WordPress 7.2** (#171).
 
 ### 2.27.0
 
