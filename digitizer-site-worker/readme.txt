@@ -4,7 +4,7 @@ Tags: ai, automation, maintenance, updates, wordpress management
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.27.0
+Stable tag: 2.28.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -253,6 +253,12 @@ Yes. SiteAgent is open source under the GPLv2 or later license. The source code 
 7. Connections: provider connections (Cloudways, Cloudflare, Bunny, Hostinger, Vultr, xCloud) with resource counts, status, and credential-rotation reminders.
 
 == Changelog ==
+
+= 2.28.0 =
+* New: the MCP exposure audit reports the sign-in that Elementor 4.4.6 added for tokens issued by mcp.elementor.com: whether it is on, and whether a constant or a filter decides that instead of the site option. No application password is involved, so the audit did not show it before. The sign-in is off unless someone turns it on.
+* New: on a site running Novamira 2.x, the audit lists abilities that are marked as changing the site but also carry a read-only hint. Novamira goes by the hint, so it can run them without asking for approval.
+* New: the audit detects EMCP Tools and reports its setting that puts other plugins' abilities on EMCP's own MCP server, with the names of those abilities.
+* Tested up to WordPress 7.2.
 
 = 2.27.0 =
 * New: the MCP exposure audit detects Novamira 2.x. It reports whether Novamira (and Pro) is active, how its own AI approvals are set (the approval level, whether approvals are skipped, whether emails are held, whether its change history is on), whether its read mode is on, and whether Novamira has taken over the MCP adapter's default-server address. It reads Novamira's settings through Novamira's own functions and changes nothing.
